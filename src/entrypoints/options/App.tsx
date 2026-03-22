@@ -1,0 +1,379 @@
+import { useState, useEffect, useRef } from 'react';
+import {
+  blocklistStorage,
+  enabledStorage,
+  lockoutStorage,
+  pendingChangesStorage,
+  installedAtStorage,
+} from '../../lib/storage';
+import { requestChange, cancelPendingChange } from '../../lib/lockout';
+import { normalizeUrl, buildUrlFilter } from '../../lib/utils';
+import type { BlockedSite, LockoutSettings, PendingChange } from '../../types';
+
+function formatDate(ts: number) {
+  return new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+function useCountdown(scheduledFor: number) {
+  const [remaining, setRemaining] = useState(() => Math.max(0, scheduledFor - Date.now()));
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const r = Math.max(0, scheduledFor - Date.now());
+      setRemaining(r);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [scheduledFor]);
+  const minutes = Math.floor(remaining / 60000);
+  const seconds = Math.floor((remaining % 60000) / 1000);
+  return `${minutes}m ${seconds.toString().padStart(2, '0')}s`;
+}
+
+function PendingRow({ change, onCancel }: { change: PendingChange; onCancel: () => void }) {
+  const countdown = useCountdown(change.scheduledFor);
+
+  function describeChange() {
+    if (change.type === 'add') return `Block ${(change.payload as BlockedSite).url}`;
+    if (change.type === 'remove') return `Unblock site`;
+    if (change.type === 'setEnabled') return `Set blocking ${(change.payload as { enabled: boolean }).enabled ? 'on' : 'off'}`;
+    if (change.type === 'disableLockout') return `Disable lockout`;
+    return change.type;
+  }
+
+  return (
+    <div className="flex items-center justify-between bg-forest-900 rounded px-4 py-2">
+      <div>
+        <p className="text-sm text-slate-200">{describeChange()}</p>
+        <p className="text-xs text-slate-400">Applies in {countdown}</p>
+      </div>
+      <button
+        onClick={onCancel}
+        className="text-xs text-red-400 hover:text-red-300 ml-4 flex-shrink-0 transition-colors"
+      >
+        Cancel
+      </button>
+    </div>
+  );
+}
+
+export default function App() {
+  const [blocklist, setBlocklist] = useState<BlockedSite[]>([]);
+  const [enabled, setEnabled] = useState(true);
+  const [lockout, setLockout] = useState<LockoutSettings>({ enabled: false, delayMinutes: 20 });
+  const [pending, setPending] = useState<PendingChange[]>([]);
+  const [installedAt, setInstalledAt] = useState(0);
+
+  const [addInput, setAddInput] = useState('');
+  const [addError, setAddError] = useState('');
+  const [addStatus, setAddStatus] = useState('');
+
+  const [delayInput, setDelayInput] = useState('20');
+  const [settingsStatus, setSettingsStatus] = useState('');
+
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    Promise.all([
+      blocklistStorage.getValue(),
+      enabledStorage.getValue(),
+      lockoutStorage.getValue(),
+      pendingChangesStorage.getValue(),
+      installedAtStorage.getValue(),
+    ]).then(([bl, en, lo, pc, ia]) => {
+      setBlocklist(bl);
+      setEnabled(en);
+      setLockout(lo);
+      setDelayInput(String(lo.delayMinutes));
+      setPending(pc);
+      setInstalledAt(ia);
+    });
+
+    const unwatchers = [
+      blocklistStorage.watch(setBlocklist),
+      enabledStorage.watch(setEnabled),
+      lockoutStorage.watch((lo) => { setLockout(lo); setDelayInput(String(lo.delayMinutes)); }),
+      pendingChangesStorage.watch(setPending),
+    ];
+    return () => unwatchers.forEach(u => u());
+  }, []);
+
+  function showAddStatus(msg: string) {
+    setAddStatus(msg);
+    setTimeout(() => setAddStatus(''), 3000);
+  }
+
+  function showSettingsStatus(msg: string) {
+    setSettingsStatus(msg);
+    setTimeout(() => setSettingsStatus(''), 3000);
+  }
+
+  async function handleAdd() {
+    setAddError('');
+    const domain = normalizeUrl(addInput);
+    if (!domain) { setAddError('Invalid domain'); return; }
+    if (blocklist.find(s => s.url === domain)) { setAddError('Already blocked'); return; }
+    const site: BlockedSite = {
+      id: crypto.randomUUID(),
+      url: domain,
+      urlFilter: buildUrlFilter(domain),
+      addedAt: Date.now(),
+    };
+    await requestChange({ type: 'add', payload: site });
+    setAddInput('');
+    showAddStatus('Site blocked!');
+  }
+
+  async function handleRemove(siteId: string) {
+    const result = await requestChange({ type: 'remove', payload: { siteId } });
+    if (result === 'queued') showAddStatus(`Removal queued — applies in ${lockout.delayMinutes} min`);
+  }
+
+  async function handleToggleEnabled() {
+    const result = await requestChange({ type: 'setEnabled', payload: { enabled: !enabled } });
+    if (result === 'queued') showSettingsStatus(`Change queued — applies in ${lockout.delayMinutes} min`);
+  }
+
+  async function handleToggleLockout() {
+    console.log('[Defer] options: handleToggleLockout, lockout.enabled =', lockout.enabled);
+    try {
+      if (lockout.enabled) {
+        const result = await requestChange({ type: 'disableLockout', payload: null });
+        showSettingsStatus(result === 'queued' ? `Queued — disables lockout in ${lockout.delayMinutes} min` : 'Lockout disabled');
+      } else {
+        const delay = Math.min(60, Math.max(5, Number(delayInput) || 20));
+        console.log('[Defer] options: enabling lockout with delay =', delay);
+        await lockoutStorage.setValue({ enabled: true, delayMinutes: delay });
+        showSettingsStatus('Lockout enabled');
+      }
+    } catch (err) {
+      console.error('[Defer] options: handleToggleLockout error', err);
+      showSettingsStatus('Error — check console');
+    }
+  }
+
+  async function handleSaveDelay() {
+    const delay = Math.min(60, Math.max(5, Number(delayInput) || 20));
+    setDelayInput(String(delay));
+    await lockoutStorage.setValue({ ...lockout, delayMinutes: delay });
+    showSettingsStatus('Delay saved');
+  }
+
+  async function handleCancel(changeId: string) {
+    await cancelPendingChange(changeId);
+  }
+
+  function handleExport() {
+    const data = {
+      version: '1.0',
+      exportedAt: new Date().toISOString(),
+      blocklist: blocklist.map(s => ({ url: s.url, label: s.label, addedAt: s.addedAt })),
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `defer-export-${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      try {
+        const data = JSON.parse(ev.target?.result as string);
+        if (data.version !== '1.0' || !Array.isArray(data.blocklist)) {
+          alert('Invalid import file format.');
+          return;
+        }
+        const toAdd: BlockedSite[] = [];
+        for (const entry of data.blocklist) {
+          const domain = normalizeUrl(entry.url);
+          if (!domain) continue;
+          if (blocklist.find(s => s.url === domain)) continue;
+          toAdd.push({
+            id: crypto.randomUUID(),
+            url: domain,
+            urlFilter: buildUrlFilter(domain),
+            addedAt: entry.addedAt ?? Date.now(),
+            label: entry.label,
+          });
+        }
+        if (toAdd.length === 0) { alert('No new sites to import.'); return; }
+        for (const site of toAdd) {
+          await requestChange({ type: 'add', payload: site });
+        }
+        showAddStatus(`Imported ${toAdd.length} site(s)`);
+      } catch {
+        alert('Failed to parse import file. Make sure it is valid JSON.');
+      }
+      if (fileRef.current) fileRef.current.value = '';
+    };
+    reader.readAsText(file);
+  }
+
+  return (
+    <div className="min-h-screen bg-forest-950 text-slate-100 py-10 px-4">
+      <div className="max-w-2xl mx-auto flex flex-col gap-8">
+        <h1 className="text-2xl font-bold">🛡 Defer</h1>
+
+        {/* Section 1: Blocklist */}
+        <section className="flex flex-col gap-4">
+          <h2 className="text-lg font-semibold text-slate-200 border-b border-forest-700 pb-2">Blocked Sites</h2>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={addInput}
+              onChange={e => { setAddInput(e.target.value); setAddError(''); }}
+              onKeyDown={e => e.key === 'Enter' && handleAdd()}
+              placeholder="e.g. reddit.com"
+              className="flex-1 bg-forest-900 text-slate-100 text-sm px-3 py-2 rounded border border-forest-700 placeholder-slate-500 focus:outline-none focus:border-emerald-400"
+            />
+            <button
+              onClick={handleAdd}
+              className="bg-emerald-500 hover:bg-emerald-400 text-forest-950 font-semibold text-sm px-4 py-2 rounded transition-colors"
+            >
+              Block
+            </button>
+          </div>
+          {addError && <p className="text-red-400 text-sm">{addError}</p>}
+          {addStatus && <p className="text-emerald-400 text-sm">{addStatus}</p>}
+
+          {blocklist.length === 0 ? (
+            <p className="text-slate-500 text-sm">No sites blocked yet.</p>
+          ) : (
+            <ul className="flex flex-col gap-1">
+              {blocklist.map(site => (
+                <li key={site.id} className="flex items-center justify-between bg-forest-900 rounded px-4 py-2">
+                  <div>
+                    <span className="text-sm text-slate-200">{site.url}</span>
+                    {site.label && <span className="text-xs text-slate-400 ml-2">{site.label}</span>}
+                    <p className="text-xs text-slate-500">Added {formatDate(site.addedAt)}</p>
+                  </div>
+                  <button
+                    onClick={() => handleRemove(site.id)}
+                    className="text-slate-500 hover:text-red-400 text-sm ml-4 flex-shrink-0 transition-colors"
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {/* Section 2: Import/Export */}
+        <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-semibold text-slate-200 border-b border-forest-700 pb-2">Import / Export</h2>
+          <div className="flex gap-3 flex-wrap">
+            <button
+              onClick={handleExport}
+              className="bg-forest-800 hover:bg-forest-700 text-slate-100 text-sm font-medium px-4 py-2 rounded transition-colors"
+            >
+              Export JSON
+            </button>
+            <label className="bg-forest-800 hover:bg-forest-700 text-slate-100 text-sm font-medium px-4 py-2 rounded transition-colors cursor-pointer">
+              Import JSON
+              <input ref={fileRef} type="file" accept=".json" className="hidden" onChange={handleImport} />
+            </label>
+          </div>
+        </section>
+
+        {/* Section 3: Pending changes */}
+        {pending.length > 0 && (
+          <section className="flex flex-col gap-3">
+            <h2 className="text-lg font-semibold text-emerald-400 border-b border-forest-700 pb-2">
+              Pending Changes ({pending.length})
+            </h2>
+            <div className="flex flex-col gap-2">
+              {pending.map(change => (
+                <PendingRow key={change.id} change={change} onCancel={() => handleCancel(change.id)} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Section 4: Settings */}
+        <section className="flex flex-col gap-4">
+          <h2 className="text-lg font-semibold text-slate-200 border-b border-forest-700 pb-2">Settings</h2>
+
+          {/* Enable/disable blocking */}
+          <div className="flex items-center justify-between bg-forest-900 rounded px-4 py-3">
+            <div>
+              <p className="text-sm font-medium text-slate-200">Blocking enabled</p>
+              <p className="text-xs text-slate-400">Turn off to temporarily allow all sites</p>
+            </div>
+            <button
+              onClick={handleToggleEnabled}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${
+                enabled ? 'bg-emerald-500' : 'bg-forest-600'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                  enabled ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* Lockout toggle */}
+          <div className="flex items-center justify-between bg-forest-900 rounded px-4 py-3">
+            <div>
+              <p className="text-sm font-medium text-slate-200">Lockout mode</p>
+              <p className="text-xs text-slate-400">Delays removals & disabling by the period below</p>
+            </div>
+            <button
+              onClick={handleToggleLockout}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${
+                lockout.enabled ? 'bg-emerald-400' : 'bg-forest-600'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                  lockout.enabled ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* Delay minutes */}
+          <div className="flex items-center gap-3 bg-forest-900 rounded px-4 py-3">
+            <div className="flex-1">
+              <p className="text-sm font-medium text-slate-200">Lockout delay (minutes)</p>
+              <p className="text-xs text-slate-400">Between 5 and 60 minutes</p>
+            </div>
+            <input
+              type="number"
+              min={5}
+              max={60}
+              value={delayInput}
+              onChange={e => setDelayInput(e.target.value)}
+              className="w-20 bg-forest-800 text-slate-100 text-sm px-3 py-1.5 rounded border border-forest-700 focus:outline-none focus:border-emerald-400 text-center"
+            />
+            <button
+              onClick={handleSaveDelay}
+              className="bg-forest-700 hover:bg-forest-600 text-slate-100 text-sm px-3 py-1.5 rounded transition-colors"
+            >
+              Save
+            </button>
+          </div>
+
+          {settingsStatus && <p className="text-emerald-400 text-sm">{settingsStatus}</p>}
+        </section>
+
+        {/* Section 5: Info */}
+        <section className="flex flex-col gap-2">
+          <h2 className="text-lg font-semibold text-slate-200 border-b border-forest-700 pb-2">Info</h2>
+          <div className="bg-forest-900 rounded px-4 py-3 flex flex-col gap-1 text-sm text-slate-300">
+            <p>Total sites blocked: <span className="font-semibold text-slate-100">{blocklist.length}</span></p>
+            {installedAt > 0 && (
+              <p>Installed since: <span className="font-semibold text-slate-100">{formatDate(installedAt)}</span></p>
+            )}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
