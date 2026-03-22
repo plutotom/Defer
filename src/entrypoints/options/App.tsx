@@ -264,7 +264,8 @@ export default function App() {
         </section>
 
         {/* Section 2: Import/Export */}
-        <section className="flex flex-col gap-3">
+        {/* // TODO disabling import/export for now  */}
+        {/* <section className="flex flex-col gap-3">
           <h2 className="text-lg font-semibold text-slate-200 border-b border-forest-700 pb-2">Import / Export</h2>
           <div className="flex gap-3 flex-wrap">
             <button
@@ -278,7 +279,7 @@ export default function App() {
               <input ref={fileRef} type="file" accept=".json" className="hidden" onChange={handleImport} />
             </label>
           </div>
-        </section>
+        </section> */}
 
         {/* Section 3: Pending changes */}
         {pending.length > 0 && (
