@@ -1,35 +1,43 @@
 import { useState, useEffect } from 'react';
-import { blocklistStorage, enabledStorage, lockoutStorage, pendingChangesStorage } from '../../lib/storage';
+import { blocklistStorage, enabledStorage, lockoutStorage, pendingQueueStorage } from '../../lib/storage';
 import { requestChange } from '../../lib/lockout';
 import { normalizeUrl, buildUrlFilter } from '../../lib/utils';
-import type { BlockedSite, LockoutSettings, PendingChange } from '../../types';
+import type { BlockedSite, LockoutSettings, PendingQueueItem } from '../../types';
 
 export default function App() {
   const [blocklist, setBlocklist] = useState<BlockedSite[]>([]);
   const [enabled, setEnabled] = useState(true);
   const [lockout, setLockout] = useState<LockoutSettings>({ enabled: false, delayMinutes: 20 });
-  const [pending, setPending] = useState<PendingChange[]>([]);
+  const [pending, setPending] = useState<PendingQueueItem[]>([]);
   const [inputUrl, setInputUrl] = useState('');
   const [inputError, setInputError] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
+
+  const sortedBlocklist = [...blocklist].sort((a, b) => b.addedAt - a.addedAt);
+  const visiblePending = pending.filter(item => item.status !== 'failed');
+  const queuedRemovalSiteIds = new Set<string>(
+    visiblePending
+      .filter(item => item.type === 'remove')
+      .map(item => item.payload.siteId),
+  );
 
   useEffect(() => {
     Promise.all([
       blocklistStorage.getValue(),
       enabledStorage.getValue(),
       lockoutStorage.getValue(),
-      pendingChangesStorage.getValue(),
-    ]).then(([bl, en, lo, pc]) => {
+      pendingQueueStorage.getValue(),
+    ]).then(([bl, en, lo, queue]) => {
       setBlocklist(bl);
       setEnabled(en);
       setLockout(lo);
-      setPending(pc);
+      setPending(queue.items);
     });
 
     const unwatchBlocklist = blocklistStorage.watch(setBlocklist);
     const unwatchEnabled = enabledStorage.watch(setEnabled);
     const unwatchLockout = lockoutStorage.watch(setLockout);
-    const unwatchPending = pendingChangesStorage.watch(setPending);
+    const unwatchPending = pendingQueueStorage.watch((queue) => setPending(queue.items));
 
     return () => {
       unwatchBlocklist();
@@ -72,6 +80,9 @@ export default function App() {
     }
     if (blocklist.find(s => s.url === domain)) {
       setInputError('Already blocked');
+      // If a duplicate add races (e.g. due to quick Enter presses), ensure the UI doesn't
+      // get stuck showing the submitted value.
+      setInputUrl('');
       return;
     }
     const site: BlockedSite = {
@@ -80,8 +91,9 @@ export default function App() {
       urlFilter: buildUrlFilter(domain),
       addedAt: Date.now(),
     };
-    await requestChange({ type: 'add', payload: site });
+    // Clear immediately so fast popouts / re-renders don't leave stale text behind.
     setInputUrl('');
+    await requestChange({ type: 'add', payload: site });
     showStatus('Blocked!');
   }
 
@@ -112,9 +124,9 @@ export default function App() {
               🔒 Lockout active
             </span>
           )}
-          {pending.length > 0 && (
+          {visiblePending.length > 0 && (
             <span className="text-xs bg-teal-500 text-white font-semibold px-2 py-0.5 rounded-full">
-              {pending.length} pending
+              {visiblePending.length} pending
             </span>
           )}
         </div>
@@ -164,7 +176,12 @@ export default function App() {
             type="text"
             value={inputUrl}
             onChange={e => { setInputUrl(e.target.value); setInputError(''); }}
-            onKeyDown={e => e.key === 'Enter' && handleAdd()}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAdd();
+              }
+            }}
             placeholder="reddit.com"
             className="flex-1 bg-forest-900 text-slate-100 text-sm px-3 py-1.5 rounded border border-forest-700 placeholder-slate-500 focus:outline-none focus:border-emerald-400"
           />
@@ -179,11 +196,18 @@ export default function App() {
         {statusMsg && <p className="text-emerald-400 text-xs -mt-1">{statusMsg}</p>}
 
         {/* Blocklist */}
-        {blocklist.length > 0 ? (
+        {sortedBlocklist.length > 0 ? (
           <ul className="max-h-48 overflow-y-auto flex flex-col gap-1">
-            {blocklist.map(site => (
+            {sortedBlocklist.map(site => (
               <li key={site.id} className="flex items-center justify-between bg-forest-900 rounded px-3 py-1.5">
-                <span className="text-sm text-slate-200 truncate">{site.url}</span>
+                <div className="flex flex-col min-w-0">
+                  <span className="text-sm text-slate-200 truncate">{site.url}</span>
+                  {queuedRemovalSiteIds.has(site.id) && (
+                    <span className="mt-0.5 text-[10px] text-amber-200 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded w-fit">
+                      Unblock queued
+                    </span>
+                  )}
+                </div>
                 <button
                   onClick={() => handleRemove(site.id)}
                   className="text-slate-500 hover:text-red-400 text-xs ml-2 flex-shrink-0 transition-colors"

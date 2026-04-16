@@ -30,7 +30,10 @@ export async function rebuildRules(): Promise<void> {
       priority: 1,
       action: {
         type: 'redirect' as const,
-        redirect: { extensionPath: `/blocked.html?site=${encodeURIComponent(site.url)}` },
+        // Important: don't include the blocked domain in the redirect URL.
+        // Some urlFilters can match on URL substrings (including query params), which
+        // would cause the redirect target (`blocked.html?...`) to re-trigger the rule.
+        redirect: { extensionPath: '/blocked.html' },
       },
       condition: {
         urlFilter: site.urlFilter,

@@ -1,6 +1,51 @@
 export default function App() {
   const params = new URLSearchParams(window.location.search);
-  const site = params.get('site') ?? 'this site';
+
+  function extractSiteFromReferrer(): string | null {
+    const ref = document.referrer;
+    if (!ref) return null;
+
+    // Best-effort: search common referrer params used by redirectors (Google, etc).
+    // Example (Google): https://www.google.com/url?q=https://www.reddit.com/...&sa=U
+    const refUrl = (() => {
+      try {
+        return new URL(ref);
+      } catch {
+        return null;
+      }
+    })();
+    if (!refUrl) return null;
+
+    const keysToTry = ['url', 'q', 'u', 'target', 'dest', 'destination', 'link'];
+    for (const key of keysToTry) {
+      const rawVal = refUrl.searchParams.get(key);
+      if (!rawVal) continue;
+
+      // searchParams already returns decoded values, but be defensive.
+      const val = (() => {
+        try {
+          return decodeURIComponent(rawVal);
+        } catch {
+          return rawVal;
+        }
+      })();
+
+      // If the param holds a full URL, parse it and extract the hostname.
+      const looksLikeUrl = val.includes('://') || val.startsWith('//');
+      if (!looksLikeUrl) continue;
+
+      const urlToParse = val.startsWith('//') ? `https:${val}` : val;
+      try {
+        return new URL(urlToParse).hostname;
+      } catch {
+        // keep trying other params
+      }
+    }
+
+    return null;
+  }
+
+  const site = params.get('site') ?? extractSiteFromReferrer() ?? 'this site';
 
   function openOptions() {
     browser.runtime.openOptionsPage();
