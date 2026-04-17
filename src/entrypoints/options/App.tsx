@@ -295,7 +295,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-forest-950 text-slate-100 py-10 px-4">
+    <div data-testid="options-root" className="min-h-screen bg-forest-950 text-slate-100 py-10 px-4">
       <div className="max-w-2xl mx-auto flex flex-col gap-8">
         <h1 className="text-2xl font-bold">🛡 Defer</h1>
 
@@ -306,6 +306,7 @@ export default function App() {
           </h2>
           <div className="flex gap-2">
             <input
+              data-testid="domain-input"
               type="text"
               value={addInput}
               onChange={(e) => {
@@ -322,22 +323,25 @@ export default function App() {
               className="flex-1 bg-forest-900 text-slate-100 text-sm px-3 py-2 rounded border border-forest-700 placeholder-slate-500 focus:outline-none focus:border-emerald-400"
             />
             <button
+              data-testid="add-button"
               onClick={handleAdd}
               className="bg-emerald-500 hover:bg-emerald-400 text-forest-950 font-semibold text-sm px-4 py-2 rounded transition-colors"
             >
               Block
             </button>
           </div>
-          {addError && <p className="text-red-400 text-sm">{addError}</p>}
-          {addStatus && <p className="text-emerald-400 text-sm">{addStatus}</p>}
+          {addError && <p data-testid="add-error" className="text-red-400 text-sm">{addError}</p>}
+          {addStatus && <p data-testid="add-status" className="text-emerald-400 text-sm">{addStatus}</p>}
 
           {sortedBlocklist.length === 0 ? (
             <p className="text-slate-500 text-sm">No sites blocked yet.</p>
           ) : (
-            <ul className="flex flex-col gap-1">
+            <ul data-testid="blocklist" className="flex flex-col gap-1">
               {sortedBlocklist.map((site) => (
                 <li
                   key={site.id}
+                  data-testid="blocklist-item"
+                  data-domain={site.url}
                   className="flex items-center justify-between bg-forest-900 rounded px-4 py-2"
                 >
                   <div>
@@ -357,6 +361,8 @@ export default function App() {
                     )}
                   </div>
                   <button
+                    data-testid="remove-button"
+                    aria-label={`Remove ${site.url}`}
                     onClick={() => handleRemove(site.id)}
                     disabled={queuedRemovalSiteIds.has(site.id)}
                     className="text-slate-500 hover:text-red-400 text-sm ml-4 flex-shrink-0 transition-colors disabled:text-slate-700 disabled:hover:text-slate-700 disabled:cursor-not-allowed"
@@ -466,6 +472,9 @@ export default function App() {
               </p>
             </div>
             <button
+              data-testid="toggle-enabled"
+              aria-label="Toggle blocking enabled"
+              aria-pressed={enabled}
               onClick={handleToggleEnabled}
               className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${
                 enabled ? "bg-emerald-500" : "bg-forest-600"
@@ -488,6 +497,9 @@ export default function App() {
               </p>
             </div>
             <button
+              data-testid="toggle-lockout"
+              aria-label="Toggle lockout mode"
+              aria-pressed={lockout.enabled}
               onClick={handleToggleLockout}
               className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${
                 lockout.enabled ? "bg-emerald-400" : "bg-forest-600"

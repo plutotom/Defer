@@ -31,3 +31,8 @@ Thumbs.db
 
 # Project specific
 .antigravity/
+
+# Playwright
+/playwright-report/
+/test-results/
+/playwright/.cache/

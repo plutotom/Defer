@@ -109,12 +109,30 @@ export default function App() {
     setTimeout(() => setStatusMsg(''), 3000);
   }
 
-  function openOptions() {
-    browser.runtime.openOptionsPage();
+  async function openOptions() {
+    try {
+      await browser.runtime.openOptionsPage();
+    } catch (err) {
+      // Some browsers reject openOptionsPage from popup contexts.
+      // Fall back to opening the options page URL directly.
+      console.warn('[Defer] popup: openOptionsPage failed, using fallback', err);
+      const optionsUrl = browser.runtime.getURL('/options.html');
+      try {
+        if (browser.tabs?.create) {
+          await browser.tabs.create({ url: optionsUrl });
+          return;
+        }
+      } catch (fallbackErr) {
+        console.error('[Defer] popup: browser.tabs.create fallback failed', fallbackErr);
+      }
+
+      // Last resort: open a new tab from the popup window itself.
+      window.open(optionsUrl, '_blank');
+    }
   }
 
   return (
-    <div className="w-80 bg-forest-950 text-slate-100 min-h-48 flex flex-col">
+    <div data-testid="popup-root" className="w-80 bg-forest-950 text-slate-100 min-h-48 flex flex-col">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-forest-700">
         <span className="font-bold text-base tracking-tight">🛡 Defer</span>
@@ -137,6 +155,9 @@ export default function App() {
         <div className="flex items-center justify-between">
           <span className="text-sm text-slate-300">Blocking enabled</span>
           <button
+            data-testid="toggle-enabled"
+            aria-label="Toggle blocking enabled"
+            aria-pressed={enabled}
             onClick={handleToggleEnabled}
             className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${
               enabled ? 'bg-emerald-500' : 'bg-forest-600'
@@ -157,6 +178,9 @@ export default function App() {
             <span className="block text-xs text-slate-500">Removals delayed by {lockout.delayMinutes} min</span>
           </span>
           <button
+            data-testid="toggle-lockout"
+            aria-label="Toggle lockout mode"
+            aria-pressed={lockout.enabled}
             onClick={handleToggleLockout}
             className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${
               lockout.enabled ? 'bg-emerald-400' : 'bg-forest-600'
@@ -173,6 +197,7 @@ export default function App() {
         {/* Quick-add */}
         <div className="flex gap-2">
           <input
+            data-testid="domain-input"
             type="text"
             value={inputUrl}
             onChange={e => { setInputUrl(e.target.value); setInputError(''); }}
@@ -186,20 +211,26 @@ export default function App() {
             className="flex-1 bg-forest-900 text-slate-100 text-sm px-3 py-1.5 rounded border border-forest-700 placeholder-slate-500 focus:outline-none focus:border-emerald-400"
           />
           <button
+            data-testid="add-button"
             onClick={handleAdd}
             className="bg-emerald-500 hover:bg-emerald-400 text-forest-950 font-semibold text-sm px-3 py-1.5 rounded transition-colors"
           >
             Block
           </button>
         </div>
-        {inputError && <p className="text-red-400 text-xs -mt-1">{inputError}</p>}
-        {statusMsg && <p className="text-emerald-400 text-xs -mt-1">{statusMsg}</p>}
+        {inputError && <p data-testid="input-error" className="text-red-400 text-xs -mt-1">{inputError}</p>}
+        {statusMsg && <p data-testid="status-msg" className="text-emerald-400 text-xs -mt-1">{statusMsg}</p>}
 
         {/* Blocklist */}
         {sortedBlocklist.length > 0 ? (
-          <ul className="max-h-48 overflow-y-auto flex flex-col gap-1">
+          <ul data-testid="blocklist" className="max-h-48 overflow-y-auto flex flex-col gap-1">
             {sortedBlocklist.map(site => (
-              <li key={site.id} className="flex items-center justify-between bg-forest-900 rounded px-3 py-1.5">
+              <li
+                key={site.id}
+                data-testid="blocklist-item"
+                data-domain={site.url}
+                className="flex items-center justify-between bg-forest-900 rounded px-3 py-1.5"
+              >
                 <div className="flex flex-col min-w-0">
                   <span className="text-sm text-slate-200 truncate">{site.url}</span>
                   {queuedRemovalSiteIds.has(site.id) && (
@@ -209,9 +240,11 @@ export default function App() {
                   )}
                 </div>
                 <button
+                  data-testid="remove-button"
                   onClick={() => handleRemove(site.id)}
                   className="text-slate-500 hover:text-red-400 text-xs ml-2 flex-shrink-0 transition-colors"
                   title="Remove"
+                  aria-label={`Remove ${site.url}`}
                 >
                   ✕
                 </button>
@@ -226,6 +259,7 @@ export default function App() {
       {/* Footer */}
       <div className="mt-auto px-4 py-2 border-t border-forest-700">
         <button
+          data-testid="manage-all"
           onClick={openOptions}
           className="text-xs text-emerald-400 hover:text-emerald-300 transition-colors"
         >
