@@ -1,7 +1,13 @@
 export interface BlockedSite {
   id: string;
+  /** Display key, e.g. "reddit.com" or "youtube.com/" */
   url: string;
-  urlFilter: string;
+  /** Domain-wide block (declarativeNetRequest urlFilter) */
+  urlFilter?: string;
+  /** Path-specific block (declarativeNetRequest regexFilter) */
+  regexFilter?: string;
+  /** Normalized path when blocking a route, e.g. "/" or "/r/popular" */
+  path?: string;
   addedAt: number;
   label?: string;
 }

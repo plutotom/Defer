@@ -36,7 +36,9 @@ export async function rebuildRules(): Promise<void> {
         redirect: { extensionPath: '/blocked.html' },
       },
       condition: {
-        urlFilter: site.urlFilter,
+        ...(site.regexFilter
+          ? { regexFilter: site.regexFilter }
+          : { urlFilter: site.urlFilter ?? `||${site.url}` }),
         resourceTypes: ['main_frame' as const],
       },
     };

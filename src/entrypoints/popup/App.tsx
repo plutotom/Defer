@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { blocklistStorage, enabledStorage, lockoutStorage, pendingQueueStorage } from '../../lib/storage';
 import { requestChange } from '../../lib/lockout';
-import { normalizeUrl, buildUrlFilter } from '../../lib/utils';
+import { parseBlockInput, buildBlockedSiteFields, isBlockTargetDuplicate } from '../../lib/utils';
 import type { BlockedSite, LockoutSettings, PendingQueueItem } from '../../types';
 
 export default function App() {
@@ -73,12 +73,12 @@ export default function App() {
 
   async function handleAdd() {
     setInputError('');
-    const domain = normalizeUrl(inputUrl);
-    if (!domain) {
-      setInputError('Invalid domain');
+    const target = parseBlockInput(inputUrl);
+    if (!target) {
+      setInputError('Invalid domain or URL');
       return;
     }
-    if (blocklist.find(s => s.url === domain)) {
+    if (isBlockTargetDuplicate(blocklist, target.displayUrl)) {
       setInputError('Already blocked');
       // If a duplicate add races (e.g. due to quick Enter presses), ensure the UI doesn't
       // get stuck showing the submitted value.
@@ -87,8 +87,7 @@ export default function App() {
     }
     const site: BlockedSite = {
       id: crypto.randomUUID(),
-      url: domain,
-      urlFilter: buildUrlFilter(domain),
+      ...buildBlockedSiteFields(target.domain, target.path),
       addedAt: Date.now(),
     };
     // Clear immediately so fast popouts / re-renders don't leave stale text behind.
@@ -207,7 +206,7 @@ export default function App() {
                 handleAdd();
               }
             }}
-            placeholder="reddit.com"
+            placeholder="reddit.com or youtube.com/"
             className="flex-1 bg-forest-900 text-slate-100 text-sm px-3 py-1.5 rounded border border-forest-700 placeholder-slate-500 focus:outline-none focus:border-emerald-400"
           />
           <button

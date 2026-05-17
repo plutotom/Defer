@@ -68,10 +68,13 @@ export const test = base.extend<ExtensionFixtures>({
 
   extensionId: async ({ serviceWorker }, use) => {
     // service worker URL looks like chrome-extension://<id>/background.js
+    // IDs are 32 chars from [a-p0-5] (hex nibbles mapped for unpacked extensions).
     const url = serviceWorker.url();
-    const match = url.match(/^chrome-extension:\/\/([a-z]+)\//);
-    if (!match) throw new Error(`Could not parse extension id from ${url}`);
-    await use(match[1]);
+    const extensionId = new URL(url).hostname;
+    if (!/^[a-p0-5]{32}$/.test(extensionId)) {
+      throw new Error(`Could not parse extension id from ${url}`);
+    }
+    await use(extensionId);
   },
 });
 

@@ -5,6 +5,7 @@ import {
   installedAtStorage,
 } from '../lib/storage';
 import { rebuildRules } from '../lib/rules';
+import { initPathBlockListeners } from '../lib/pathBlock';
 import {
   drainDuePendingChanges,
   isQueueWriteActive,
@@ -13,6 +14,8 @@ import {
 } from '../lib/pendingQueue';
 
 export default defineBackground(() => {
+  initPathBlockListeners();
+
   // Fire-and-forget a startup flow on service-worker boot. The flow is
   // idempotent and bounded; it migrates legacy state, recovers stale
   // `processing` items, drains what's due, and rebuilds rules once if needed.

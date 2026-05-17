@@ -50,7 +50,7 @@ test.describe("Defer extension smoke", () => {
     const popup = await PopupPage.open(context, extensionId);
     await popup.addDomain("notaurl@@");
 
-    await expect(popup.inputError).toHaveText("Invalid domain");
+    await expect(popup.inputError).toHaveText("Invalid domain or URL");
     await expect(
       popup.page.locator('[data-testid="blocklist-item"]'),
     ).toHaveCount(0);

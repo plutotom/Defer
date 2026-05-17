@@ -7,7 +7,11 @@ import {
   installedAtStorage,
 } from "../../lib/storage";
 import { requestChange, cancelPendingChange } from "../../lib/lockout";
-import { normalizeUrl, buildUrlFilter } from "../../lib/utils";
+import {
+  parseBlockInput,
+  buildBlockedSiteFields,
+  isBlockTargetDuplicate,
+} from "../../lib/utils";
 import type {
   BlockedSite,
   LockoutSettings,
@@ -153,12 +157,12 @@ export default function App() {
 
   async function handleAdd() {
     setAddError("");
-    const domain = normalizeUrl(addInput);
-    if (!domain) {
-      setAddError("Invalid domain");
+    const target = parseBlockInput(addInput);
+    if (!target) {
+      setAddError("Invalid domain or URL");
       return;
     }
-    if (blocklist.find((s) => s.url === domain)) {
+    if (isBlockTargetDuplicate(blocklist, target.displayUrl)) {
       setAddError("Already blocked");
       // If a duplicate add races (e.g. due to quick Enter presses), ensure the UI doesn't
       // get stuck showing the submitted value.
@@ -167,8 +171,7 @@ export default function App() {
     }
     const site: BlockedSite = {
       id: crypto.randomUUID(),
-      url: domain,
-      urlFilter: buildUrlFilter(domain),
+      ...buildBlockedSiteFields(target.domain, target.path),
       addedAt: Date.now(),
     };
     // Clear immediately so popout / re-renders don't leave stale text behind.
@@ -267,13 +270,13 @@ export default function App() {
         }
         const toAdd: BlockedSite[] = [];
         for (const entry of data.blocklist) {
-          const domain = normalizeUrl(entry.url);
-          if (!domain) continue;
-          if (blocklist.find((s) => s.url === domain)) continue;
+          const target = parseBlockInput(entry.url);
+          if (!target) continue;
+          if (isBlockTargetDuplicate(blocklist, target.displayUrl)) continue;
+          if (toAdd.some((s) => s.url === target.displayUrl)) continue;
           toAdd.push({
             id: crypto.randomUUID(),
-            url: domain,
-            urlFilter: buildUrlFilter(domain),
+            ...buildBlockedSiteFields(target.domain, target.path),
             addedAt: entry.addedAt ?? Date.now(),
             label: entry.label,
           });
@@ -319,7 +322,7 @@ export default function App() {
                   handleAdd();
                 }
               }}
-              placeholder="e.g. reddit.com"
+              placeholder="e.g. reddit.com or youtube.com/"
               className="flex-1 bg-forest-900 text-slate-100 text-sm px-3 py-2 rounded border border-forest-700 placeholder-slate-500 focus:outline-none focus:border-emerald-400"
             />
             <button

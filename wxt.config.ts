@@ -6,7 +6,7 @@ export default defineConfig({
   modules: ["@wxt-dev/module-react"],
   manifest: {
     name: "Defer",
-    version: "1.0.2",
+    version: "1.0.4",
     description:
       "Block distracting websites with a commitment device lockout mode.",
     permissions: [
@@ -14,6 +14,7 @@ export default defineConfig({
       "declarativeNetRequestWithHostAccess",
       "storage",
       "alarms",
+      "tabs",
     ],
     host_permissions: ["<all_urls>"],
   },
